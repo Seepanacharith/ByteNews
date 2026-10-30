@@ -1,0 +1,43 @@
+{
+  "name": "newssphere-ai",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build": "next build web && tsc -p server",
+    "build:api": "tsc -p server",
+    "start": "node build/main.js",
+    "worker": "node build/worker.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
+    "bullmq": "^5.65.0",
+    "express": "^5.1.0",
+    "fast-xml-parser": "^5.5.0",
+    "ioredis": "^5.8.0",
+    "lucide-react": "^0.545.0",
+    "mongodb": "^6.20.0",
+    "next": "^16.0.0",
+    "nodemailer": "^7.0.0",
+    "openid-client": "^6.8.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "stripe": "^20.0.0",
+    "undici": "^7.16.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.1",
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/web-push": "^3.6.4",
+    "typescript": "~5.9.0"
+  }
+}
