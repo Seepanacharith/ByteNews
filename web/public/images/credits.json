@@ -1,0 +1,74 @@
+{
+  "artemis-earthset": {
+    "title": "Peeking at the Earth",
+    "alt": "A blue crescent Earth sets behind the cratered edge of the Moon, seen from Orion.",
+    "artist": "NASA",
+    "source": "https://images.nasa.gov/details/art002e009286",
+    "license": "NASA media usage guidelines",
+    "licenseUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+    "edit": "Resized and converted to WebP."
+  },
+  "earth-horizon": {
+    "title": "Oasis in the Void",
+    "alt": "The curved blue horizon of Earth viewed from Orion.",
+    "artist": "NASA",
+    "source": "https://images.nasa.gov/details/art002e023575",
+    "license": "NASA media usage guidelines",
+    "licenseUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+    "edit": "Resized and converted to WebP."
+  },
+  "technology": {
+    "title": "Etchedwafer",
+    "alt": "A silicon wafer shows an iridescent grid of etched dies.",
+    "artist": "NASA",
+    "source": "https://commons.wikimedia.org/wiki/File:Etchedwafer.jpg",
+    "license": "Public domain",
+    "licenseUrl": "https://commons.wikimedia.org/wiki/File:Etchedwafer.jpg",
+    "edit": "Resized and converted to WebP. Display crops may vary."
+  },
+  "climate": {
+    "title": "Middelgrunden wind farm 2009-07-01 edit filtered",
+    "alt": "Offshore wind turbines recede across calm water near Copenhagen.",
+    "artist": "Photo by Kim Hansen. Postprocessing (crop, rotation, color adjustment, dust spot removal and noise reduction) by Richard Bartz and Kim Hansen.",
+    "source": "https://commons.wikimedia.org/wiki/File:Middelgrunden_wind_farm_2009-07-01_edit_filtered.jpg",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "edit": "Resized and converted to WebP. Display crops may vary."
+  },
+  "business": {
+    "title": "MAERSK HANOI Container Ship (Port Koper SIKOP, 2023)",
+    "alt": "Container cranes line the quay beside a loaded ship at the Port of Koper.",
+    "artist": "Petar Milošević",
+    "source": "https://commons.wikimedia.org/wiki/File:MAERSK_HANOI_Container_Ship_(Port_Koper_SIKOP,_2023).jpg",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "edit": "Resized and converted to WebP. Display crops may vary."
+  },
+  "world": {
+    "title": "United Nations General Assembly Hall (3)",
+    "alt": "The General Assembly Hall of the United Nations in New York.",
+    "artist": "Basil D Soufi",
+    "source": "https://commons.wikimedia.org/wiki/File:United_Nations_General_Assembly_Hall_(3).jpg",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "edit": "Resized and converted to WebP. Display crops may vary."
+  },
+  "science": {
+    "title": "Sunset at VLT (jordibusque 4183-cc)",
+    "alt": "Four of the European Southern Observatory’s telescopes stand against a twilight sky.",
+    "artist": "J. Busqué/ESO",
+    "source": "https://commons.wikimedia.org/wiki/File:Sunset_at_VLT_(jordibusque_4183-cc).jpg",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "edit": "Resized and converted to WebP. Display crops may vary."
+  },
+  "health": {
+    "title": "Naval Medical Research Center labs support Operation United Assistance 141006-N-ZZ999-005",
+    "alt": "A laboratory technician works with samples during Operation United Assistance.",
+    "artist": "USAID",
+    "source": "https://commons.wikimedia.org/wiki/File:Naval_Medical_Research_Center_labs_support_Operation_United_Assistance_141006-N-ZZ999-005.jpg",
+    "license": "Public domain",
+    "licenseUrl": "https://commons.wikimedia.org/wiki/File:Naval_Medical_Research_Center_labs_support_Operation_United_Assistance_141006-N-ZZ999-005.jpg",
+    "edit": "Resized and converted to WebP. Display crops may vary."
+  }
+}
