@@ -1,0 +1,9 @@
+node_modules
+web/.next
+web/out
+build
+.git
+.env*
+*.tgz
+inference
+**/__pycache__
