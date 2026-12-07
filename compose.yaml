@@ -1,0 +1,55 @@
+name: newssphere-ai
+x-app: &app
+  build: .
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    MONGODB_URI: mongodb://mongo:27017/newssphere
+    REDIS_URL: redis://redis:6379
+    MODEL_ENDPOINTS: http://inference:7101
+  depends_on:
+    mongo: {condition: service_healthy}
+    redis: {condition: service_healthy}
+services:
+  web:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+  worker:
+    <<: *app
+    command: ["node","build/worker.js"]
+    depends_on:
+      mongo: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      inference: {condition: service_healthy}
+  inference:
+    build: ./inference
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:7101/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+  mongo:
+    image: mongo:8.0
+    volumes: ["newsdata:/data/db"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","mongosh","--quiet","--eval","db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction"]
+    volumes: ["queue:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+volumes:
+  newsdata: {}
+  queue: {}
