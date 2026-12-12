@@ -1,0 +1,2 @@
+self.addEventListener('push',event=>{if(!event.data)return;let v;try{v=event.data.json()}catch{return}event.waitUntil(self.registration.showNotification(v.title,{body:v.body,icon:'/mark.svg',data:{id:v.id}}));});
+self.addEventListener('notificationclick',event=>{event.notification.close();const id=event.notification.data?.id||'';event.waitUntil(clients.openWindow('/#story/'+encodeURIComponent(id)));});
