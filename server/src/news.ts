@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Db } from 'mongodb';
-import { Redis } from 'ioredis';
+import type { Cache } from './lite';
 import { Article, Reader, readers, articles, toPublic, unique, similarity } from './storage';
 import { infer } from './inference';
 export function dayAge(date: string) {
@@ -14,7 +14,7 @@ const newsOnly = {
 export class News {
   constructor(
     private db: Db,
-    private cache: Redis,
+    private cache: Cache,
   ) {}
   async snapshot(): Promise<Article[]> {
     const cached = await this.cache.get('feed:v1');
@@ -160,7 +160,11 @@ export class News {
               'different',
             ].includes(w),
         ) || [];
-    const all = await articles(this.db).find(newsOnly).sort({ published: -1 }).limit(650).toArray();
+    const all = await articles(this.db)
+      .find(newsOnly, { projection: result ? {} : { vector: 0 } })
+      .sort({ published: -1 })
+      .limit(650)
+      .toArray();
     const general = !words.length && /latest|news|happened|reporting/i.test(q);
     const scored = all
       .map((a) => {

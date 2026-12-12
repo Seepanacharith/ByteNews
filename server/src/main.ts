@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { LocalCache, lite, refresh } from './lite';
 import { NestFactory } from '@nestjs/core';
 import {
   Controller,
@@ -43,8 +44,8 @@ import Stripe from 'stripe';
 import * as passkey from './passkey';
 
 let store: Awaited<ReturnType<typeof connectStore>>, news: News;
-const cache = redis();
-const broker = redis();
+const cache = lite ? new LocalCache() : redis();
+const broker = cache instanceof LocalCache ? cache : redis();
 const streams = new Set<Response>();
 const pushKey = () =>
   process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY ? process.env.VAPID_PUBLIC_KEY : '';
@@ -76,9 +77,9 @@ function dto(r: any) {
     premium: !!r.premium,
     signIn: signedIn(),
     billing: billing(),
-    pushKey: pushKey(),
+    pushKey: lite ? '' : pushKey(),
     pushEnabled: !!r.push,
-    emailAlerts: !!(process.env.SMTP_URL && r.email),
+    emailAlerts: !lite && !!(process.env.SMTP_URL && r.email),
   };
 }
 function user(req: Request, res: Response) {
@@ -94,12 +95,15 @@ function validateId(id: string) {
   if (!/^[a-z0-9-]{4,65}$/.test(id)) throw new BadRequestException('Invalid story identifier');
 }
 async function limit(key: string, n: number, secs: number) {
-  const value = await cache.eval(
-    "local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],ARGV[1]) end; return n",
-    1,
-    key,
-    String(secs),
-  );
+  const value =
+    cache instanceof LocalCache
+      ? cache.increment(key, secs)
+      : await cache.eval(
+          "local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],ARGV[1]) end; return n",
+          1,
+          key,
+          String(secs),
+        );
   if (Number(value) > n) throw new HttpException('Please wait before trying again.', 429);
 }
 async function oidcConfig() {
@@ -119,7 +123,7 @@ class Api {
   @Get('health') async health() {
     await store.db.command({ ping: 1 });
     await cache.ping();
-    return { status: 'ok', database: 'MongoDB', cache: 'Redis' };
+    return { status: 'ok', database: 'MongoDB', cache: lite ? 'Memory' : 'Redis' };
   }
   @Get('me') async me(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     return dto(await user(req, res));
@@ -131,6 +135,7 @@ class Api {
     @Query('sort') sort = 'top',
     @Query('only') only = '',
   ) {
+    if (cache instanceof LocalCache) refresh(store.db, cache);
     return news.feed(await user(req, res), topic, sort, only);
   }
 
@@ -343,7 +348,9 @@ class Api {
   }
   @Get('admin') async dashboard(@Req() req: Request) {
     admin(req);
-    const qs = ['news-gather', 'news-process', 'news-summaries', 'news-photos', 'news-alerts'];
+    const qs = lite
+      ? []
+      : ['news-gather', 'news-process', 'news-summaries', 'news-photos', 'news-alerts'];
     const queues = await Promise.all(
       qs.map(async (name) => {
         const queue = new Queue(name, { connection: cache as any });
@@ -575,7 +582,7 @@ async function main() {
   });
   app.use(express.static(join(process.cwd(), 'web', 'out'), { index: 'index.html', fallthrough: true }));
   await broker.subscribe('published');
-  broker.on('message', (_ch, id) => {
+  broker.on('message', (_ch: string, id: string) => {
     if (/^[a-z0-9-]+$/.test(id))
       for (const stream of streams) stream.write('event: article\ndata: ' + id + '\n\n');
   });

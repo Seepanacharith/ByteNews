@@ -7,7 +7,7 @@ import {
   RegistrationResponseJSON,
   AuthenticationResponseJSON,
 } from '@simplewebauthn/server';
-import { Redis } from 'ioredis';
+import type { Cache } from './lite';
 import { Db } from 'mongodb';
 import { Request, Response } from 'express';
 import { hash, mergeFeedback, Reader, readers, issueSession } from './storage';
@@ -17,7 +17,7 @@ const rpID = origin.hostname;
 const challengeKey = (id: string) => 'passkey:challenge:' + id;
 type Credential = { _id: string; owner: string; publicKey: string; counter: number };
 
-export async function options(cache: Redis, reader: Reader, mode: string) {
+export async function options(cache: Cache, reader: Reader, mode: string) {
   if (reader.identity || !['register', 'login'].includes(mode))
     throw new BadRequestException('Sign out before switching profiles.');
   const request =
@@ -42,7 +42,7 @@ export async function options(cache: Redis, reader: Reader, mode: string) {
 
 export async function finish(
   db: Db,
-  cache: Redis,
+  cache: Cache,
   reader: Reader,
   req: Request,
   res: Response,

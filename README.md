@@ -13,7 +13,13 @@ ByteNews brings reporting from 12 RSS feeds into a personalized news reader. Fol
 
 Anonymous readers can save stories in their browser session. Register a passkey in **Preferences** to access the same library on another device.
 
-## Architecture
+## Low-cost deployment
+
+The live site uses `BYTENEWS_MODE=free` on one web replica plus MongoDB. With that setting, the web process checks RSS feeds on visits to the feed, at most once per 30 minutes per process. It uses publisher excerpts, headline keyword grouping, keyword research and a bounded in-memory cache. Web Push and email jobs are paused. In-app publication events, translations, speech and MongoDB reader profiles stay available. New free-mode imports older than 30 days are retired unless saved, followed, held for review or moderated. Existing articles from before the switch are preserved.
+
+To use this mode locally, set `BYTENEWS_MODE=free` in `.env` and run `docker compose up --build -d mongo web`. Run `BYTENEWS_MODE=free node tests/smoke.mjs` for checks. The health endpoint should report MongoDB and Memory. Switching the application mode does not change your hosting subscription. Check the [Railway plan](https://railway.com/workspace/plans) and monitor usage separately.
+
+## Full deployment architecture
 
 The public web service serves the Next.js reader and NestJS API on one origin. A separate worker collects stories every ten minutes. MongoDB, Redis and the Python inference service stay on the private network.
 
@@ -56,7 +62,7 @@ node tests/smoke.mjs
 
 The tests cover the reader shell, database health, session isolation, saved stories, reactions, request origin checks and language validation. [GitHub Actions](.github/workflows/check.yml) builds the application and runs the smoke tests against MongoDB and Redis on pushes and pull requests.
 
-## Deploy on Railway
+## Deploy the full stack on Railway
 
 | Service | Build or image | Runtime |
 | --- | --- | --- |

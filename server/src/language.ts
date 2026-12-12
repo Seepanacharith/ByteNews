@@ -1,7 +1,7 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { execFile } from 'node:child_process';
 import { fetch } from 'undici';
-import { Redis } from 'ioredis';
+import type { Cache } from './lite';
 import { Article, hash } from './storage';
 import { externalAgent } from './inference';
 
@@ -48,7 +48,7 @@ async function translate(text: string, lang: string): Promise<string> {
   return output.join(' ');
 }
 
-export async function translated(cache: Redis, a: Article, lang: string) {
+export async function translated(cache: Cache, a: Article, lang: string) {
   if (!languages.includes(lang)) throw new BadRequestException('Unsupported language.');
   const { title, summary } = a;
   if (lang === 'en') return { title, summary };
