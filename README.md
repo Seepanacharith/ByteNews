@@ -89,3 +89,9 @@ Keep credentials in the host secret store or an ignored local `.env` file. [The 
 ## Sources and credits
 
 Reporting and photographs belong to their respective publishers. Use **Full Article** for context and attribution. Summaries and machine translations can omit details or change meaning. See the [model notices](inference/MODEL_NOTICES.md) and [featured image credit](web/public/images/credits.html).
+
+## Project history
+
+ByteNews began as NewsSphere during December 10–12, 2026. The 45 commits labeled **Reconstruction** break the original snapshot into a step-by-step walkthrough. Their illustrative author dates span October 29 through December 12, 2026. All 45 were recorded on December 12. GitHub may show these dates on the contribution calendar even though the work took place over three days.
+
+Run `git log --first-parent main` for the release history or `git log --reverse --format=fuller ce61c57` for the walkthrough with both timestamps.
