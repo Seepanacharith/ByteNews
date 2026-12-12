@@ -54,6 +54,7 @@ export class LocalCache extends EventEmitter implements Cache {
 const terms = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}/g) || []);
 let nextCheck = 0,
   running = false;
+export const refreshing = () => running;
 export function refresh(db: Db, cache: LocalCache) {
   if (running || Date.now() < nextCheck) return;
   running = true;
@@ -68,6 +69,7 @@ export function refresh(db: Db, cache: LocalCache) {
     });
 }
 async function update(db: Db, cache: LocalCache) {
+  await db.collection('sessions').deleteMany({ expires: { $lte: new Date() } });
   const coll = articles(db);
   const recent = await coll
     .find({ status: 'published' }, { projection: { title: 1, group: 1, published: 1 } })

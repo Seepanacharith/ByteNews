@@ -54,13 +54,17 @@ export const redisUrl = () => process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 export function redis() {
   return new Redis(redisUrl(), { maxRetriesPerRequest: null, enableReadyCheck: false });
 }
-export async function connectStore(background = false) {
+export async function openDatabase(background = false) {
   const client = new MongoClient(
     process.env.MONGODB_URI || process.env.MONGO_URL || 'mongodb://127.0.0.1:27017',
     { maxPoolSize: background ? 6 : 18, serverSelectionTimeoutMS: 8000 },
   );
   await client.connect();
   const db = client.db(process.env.MONGODB_DATABASE || 'newssphere');
+  return { client, db };
+}
+export async function connectStore(background = false) {
+  const { client, db } = await openDatabase(background);
   const indexes = await Promise.allSettled([
     db.collection('articles').createIndex({ status: 1, published: -1 }),
     db.collection('articles').createIndex({ group: 1, status: 1 }),
@@ -87,7 +91,7 @@ export async function connectStore(background = false) {
       .deleteMany({ expires: { $lte: new Date() } })
       .catch(() => console.warn('Session cleanup will retry'));
   void expire();
-  setInterval(expire, 3600000).unref();
+  if (process.env.BYTENEWS_MODE !== 'free') setInterval(expire, 3600000).unref();
   return { client, db };
 }
 export const articles = (db: Db) => db.collection<Article>('articles');

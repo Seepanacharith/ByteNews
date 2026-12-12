@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { LocalCache, lite, refresh } from './lite';
+import { LocalCache, lite, refresh, refreshing } from './lite';
 import { NestFactory } from '@nestjs/core';
 import {
   Controller,
@@ -26,6 +26,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   mergeFeedback,
   connectStore,
+  openDatabase,
   readerFor,
   issueSession,
   readers,
@@ -581,6 +582,51 @@ async function main() {
     next();
   });
   app.use(express.static(join(process.cwd(), 'web', 'out'), { index: 'index.html', fallthrough: true }));
+  if (lite) {
+    // Release Mongo heartbeats after the last API request so both containers can sleep.
+    let active = 0,
+      last = Date.now(),
+      connected = true,
+      waking: Promise<void> | undefined;
+    const idleMs = Number(process.env.DB_IDLE_MS) || 90000;
+    setInterval(
+      () => {
+        if (connected && !active && !waking && !refreshing() && Date.now() - last >= idleMs) {
+          connected = false;
+          void store.client
+            .close()
+            .then(() => console.log('Idle database connection closed'))
+            .catch(() => console.warn('Database close failed'));
+        }
+      },
+      Math.min(15000, idleMs),
+    ).unref();
+    app.use('/api', async (_req: Request, res: Response, next: () => void) => {
+      active++;
+      res.once('close', () => {
+        active--;
+        last = Date.now();
+      });
+      if (!connected) {
+        waking ??= openDatabase()
+          .then((s) => {
+            store = s;
+            news = new News(s.db, cache);
+            connected = true;
+          })
+          .finally(() => {
+            waking = undefined;
+          });
+        try {
+          await waking;
+        } catch {
+          res.status(503).json({ message: 'Database waking up. Please retry.' });
+          return;
+        }
+      }
+      next();
+    });
+  }
   await broker.subscribe('published');
   broker.on('message', (_ch: string, id: string) => {
     if (/^[a-z0-9-]+$/.test(id))
