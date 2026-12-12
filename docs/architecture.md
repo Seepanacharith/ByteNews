@@ -2,9 +2,29 @@
 
 [Project overview](../README.md) · [Live briefing](https://web-production-85b4300a.up.railway.app/#briefing)
 
-ByteNews separates reading from ingestion. The web process answers requests using stored articles while the worker polls publishers and processes new reporting. Readers can open a published excerpt while its summary is still in the queue.
+## Live deployment
 
-## From feed to reader
+The live site runs one Node.js web service and one MongoDB database. The web service handles reading, feed refreshes and narration. It serves stored stories immediately while refreshing stale feeds in the background.
+
+```mermaid
+flowchart LR
+    B["Browser · React"] <-->|"HTTPS"| W["Next.js export and NestJS API"]
+    W <-->|"Stories, sessions and profiles"| D[("MongoDB")]
+    P["Publisher feeds and metadata"] -->|"On demand"| W
+    W <-->|"Public story text"| T["Translation providers"]
+    W -->|"Headline and summary"| V["Local eSpeak NG"]
+    V -->|"WAV audio"| W
+```
+
+With `BYTENEWS_MODE=free`, the web process checks for new reports when readers visit the feed. A successful refresh starts a 30-minute cooldown. The API groups stories by headline overlap and searches by keyword. Readers get publisher excerpts and links to the original articles. Profiles, reactions and saved stories persist in MongoDB. The in-memory cache clears on restart.
+
+After 90 seconds without active API requests or an ongoing refresh, the web service can close its database connection. The next request reconnects. An open live-update stream can keep the connection active.
+
+## Optional full deployment
+
+The following sequence and queue descriptions apply when the worker, Redis and inference services are enabled. ByteNews separates reading from ingestion. The web process answers requests using stored articles while the worker polls publishers and processes new reporting. Readers can open a published excerpt while its summary is still in the queue.
+
+### From feed to reader
 
 ```mermaid
 sequenceDiagram
@@ -53,7 +73,7 @@ A URL identifies one report. A story group can contain several reports from diff
 
 ## Models and research
 
-The private [FastAPI service](../inference/inference.py) runs pinned ONNX models on CPU. See [model revisions and licenses](../inference/MODEL_NOTICES.md).
+In the full deployment, the private [FastAPI service](../inference/inference.py) runs pinned ONNX models on CPU. See [model revisions and licenses](../inference/MODEL_NOTICES.md).
 
 - **MiniLM** converts text into 384-dimensional vectors for semantic search, clustering and sentence ranking.
 - **DistilBART** produces an intermediate draft for longer excerpts. The service uses that draft to select complete sentences from the source. Short reports may retain the original excerpt.
@@ -75,11 +95,11 @@ A disliked article receives an additional 200-point penalty so it moves below ot
 
 ## Translation and narration
 
-When a reader chooses a language, the API looks up a published story by ID. English uses the stored headline and summary. Other languages use Google Translate, with MyMemory as a fallback. The translation request contains public story text and a language code. Redis caches translations by language and a content hash for seven days.
+When a reader chooses a language, the API looks up a published story by ID. English uses the stored headline and summary. Other languages use Google Translate, with MyMemory as a fallback. The translation request contains public story text and a language code. The full deployment caches translations in Redis for seven days. The live deployment uses a bounded in-memory cache with the same expiry.
 
 The web container runs eSpeak NG to render the selected text as WAV audio. The [player](../web/app/player.tsx) supports pause, seeking and language switching. It stops the previous player when another story starts. The browser loads publisher images directly from the publisher's image host.
 
-## Operational checks
+## Full deployment checks
 
 | Symptom | First check |
 | --- | --- |
