@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import './style.css';
+import './reader.css';
 export const metadata: Metadata = {
-  title: 'NewsSphere AI | The daily briefing',
+  title: 'ByteNews | The daily briefing',
   description:
     'Explore developing stories, compare reporting and research the news with linked sources.',
   icons: { icon: '/mark.svg' },

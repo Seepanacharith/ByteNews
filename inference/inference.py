@@ -38,7 +38,7 @@ summary_tokenizer = Tokenizer.from_file(str(ROOT / 'distilbart/tokenizer.json'))
 summary_tokenizer.enable_truncation(288)
 embedding_slots = BoundedSemaphore(2)
 summary_slots = BoundedSemaphore(1)
-app = FastAPI(title='NewsSphere inference', docs_url=None, redoc_url=None)
+app = FastAPI(title='ByteNews inference', docs_url=None, redoc_url=None)
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
 

@@ -10,7 +10,7 @@ import {
 import { Redis } from 'ioredis';
 import { Db } from 'mongodb';
 import { Request, Response } from 'express';
-import { hash, Reader, readers, issueSession } from './storage';
+import { hash, mergeFeedback, Reader, readers, issueSession } from './storage';
 
 const origin = new URL(process.env.PUBLIC_URL || 'http://localhost:3000');
 const rpID = origin.hostname;
@@ -23,7 +23,7 @@ export async function options(cache: Redis, reader: Reader, mode: string) {
   const request =
     mode === 'register'
       ? await generateRegistrationOptions({
-          rpName: 'NewsSphere AI',
+          rpName: 'ByteNews',
           rpID,
           userName: 'Reader ' + reader._id.slice(0, 8),
           userID: Buffer.from(reader._id, 'hex'),
@@ -114,6 +114,7 @@ export async function finish(
     },
     { upsert: true },
   );
+  await mergeFeedback(db, reader, owner);
   const cookie = req.headers.cookie?.match(/(?:^|;\s*)ns_reader=([\w-]{43})/)?.[1];
   if (cookie) await db.collection<any>('sessions').deleteOne({ _id: hash(cookie) });
   await issueSession(db, res, owner);

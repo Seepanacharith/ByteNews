@@ -3,7 +3,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Request, Response } from 'express';
 import Redis from 'ioredis';
 
-export const topics = ['World', 'Technology', 'Business', 'Climate', 'Science', 'Health'] as const;
+export const topics = [
+  'World',
+  'Technology',
+  'Business',
+  'Climate',
+  'Science',
+  'Health',
+  'India',
+] as const;
 export type Topic = (typeof topics)[number];
 export type Article = {
   _id: string;
@@ -15,6 +23,7 @@ export type Article = {
   topic: Topic;
   group: string;
   image?: string;
+  imageChecked?: Date;
   vector: number[];
   status: 'published' | 'review' | 'hidden';
   method: string;
@@ -28,6 +37,7 @@ export type Reader = {
   saved: string[];
   interests: Topic[];
   history: string[];
+  feedback?: Record<string, { value: -1 | 1; topic: Topic }>;
   follows: string[];
   alerts: boolean;
   created: Date;
@@ -83,7 +93,7 @@ export async function connectStore(background = false) {
 export const articles = (db: Db) => db.collection<Article>('articles');
 export const readers = (db: Db) => db.collection<Reader>('readers');
 export function toPublic(a: Article) {
-  const { vector, status, reason, inserted, ...visible } = a;
+  const { vector, status, reason, inserted, imageChecked, ...visible } = a;
   return visible;
 }
 export function similarity(a: number[], b: number[]) {
@@ -156,4 +166,13 @@ export async function featuredSeed(db: Db) {
     inserted: new Date(),
   };
   await articles(db).updateOne({ _id: item._id }, { $setOnInsert: item }, { upsert: true });
+}
+
+// Merge guest reactions when a reader signs in, keeping existing account votes.
+export async function mergeFeedback(db: Db, guest: Reader, owner: string) {
+  if (guest.identity || guest._id === owner || !guest.feedback) return;
+  await readers(db).updateOne({ _id: owner }, [
+    { $set: { feedback: { $mergeObjects: [{ $literal: guest.feedback }, '$feedback'] } } },
+  ]);
+  await readers(db).updateOne({ _id: guest._id }, { $unset: { feedback: '' } });
 }

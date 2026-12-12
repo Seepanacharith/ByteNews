@@ -1,3 +1,4 @@
+import { feedPhoto } from './photos';
 import { Topic, safeHttp, hash } from './storage';
 import { fetch } from 'undici';
 import { XMLParser } from 'fast-xml-parser';
@@ -7,12 +8,20 @@ export type Incoming = {
   id: string;
   title: string;
   text: string;
+  image?: string;
   source: string;
   topic: Topic;
   published: string;
   url: string;
 };
 export const feeds: Feed[] = [
+  { source: 'The Indian Express', topic: 'India', url: 'https://indianexpress.com/section/india/feed/' },
+  {
+    source: 'The Times of India',
+    topic: 'India',
+    url: 'https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms',
+  },
+  { source: 'BBC News', topic: 'India', url: 'https://feeds.bbci.co.uk/news/world/asia/india/rss.xml' },
   { source: 'BBC News', topic: 'World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
   { source: 'BBC News', topic: 'Technology', url: 'https://feeds.bbci.co.uk/news/technology/rss.xml' },
   { source: 'BBC News', topic: 'Business', url: 'https://feeds.bbci.co.uk/news/business/rss.xml' },
@@ -23,13 +32,14 @@ export const feeds: Feed[] = [
   { source: 'The Guardian', topic: 'World', url: 'https://www.theguardian.com/world/rss' },
   { source: 'BBC News', topic: 'Health', url: 'https://feeds.bbci.co.uk/news/health/rss.xml' },
 ];
-function clean(value: unknown) {
+export function clean(value: unknown) {
   return String(value || '')
+    .replace(/([a-z0-9])<\/p>\s*<p\b[^>]*>/gi, '$1. ')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;|&#160;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#39;|&#x27;|&apos;/g, "'")
     .replace(/\s+/g, ' ')
     .replace(/\s*Continue reading\.?.*$/i, '')
     .trim();
@@ -37,7 +47,7 @@ function clean(value: unknown) {
 export async function collect(feed: Feed): Promise<Incoming[]> {
   const response = await fetch(feed.url, {
     dispatcher: externalAgent,
-    headers: { 'user-agent': 'NewsSphereReader/2.0 (RSS news reader)' },
+    headers: { 'user-agent': 'ByteNewsReader/2.0 (RSS news reader)' },
     signal: AbortSignal.timeout(18000),
   });
   if (!response.ok) throw new Error('Feed HTTP ' + response.status);
@@ -66,13 +76,14 @@ export async function collect(feed: Feed): Promise<Incoming[]> {
       if (k.startsWith('utm_') || ['at_medium', 'at_campaign', 'CMP'].includes(k))
         url.searchParams.delete(k);
     const text = clean(row.description).slice(0, 2300);
-    if (!text) return [];
+    if (!text && feed.topic !== 'India') return [];
     return [
       {
         id: hash(url.href).slice(0, 24),
         title,
         text,
         url: url.href,
+        image: feedPhoto(row, url.href),
         published: date.toISOString(),
         topic: feed.topic,
         source: feed.source,

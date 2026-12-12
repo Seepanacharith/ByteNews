@@ -23,6 +23,7 @@ import express from 'express';
 import { join } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  mergeFeedback,
   connectStore,
   readerFor,
   issueSession,
@@ -35,6 +36,7 @@ import {
   featuredSeed,
   hash,
 } from './storage';
+import { translated, audio } from './language';
 import { News } from './news';
 import { Queue } from 'bullmq';
 import Stripe from 'stripe';
@@ -63,6 +65,7 @@ const billing = () =>
 function dto(r: any) {
   return {
     saved: r.saved,
+    feedback: r.feedback || {},
     interests: r.interests,
     history: r.history,
     follows: r.follows,
@@ -129,6 +132,54 @@ class Api {
     @Query('only') only = '',
   ) {
     return news.feed(await user(req, res), topic, sort, only);
+  }
+
+  @Put('reactions/:id') async react(
+    @Param('id') id: string,
+    @Body() body: any,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    validateId(id);
+    const value = body?.value;
+    if (![-1, 0, 1].includes(value)) throw new BadRequestException('Invalid reaction.');
+    await limit('vote:' + req.ip, 120, 60);
+    const reader = await user(req, res);
+    const a = await articles(store.db).findOne(
+      { _id: id, status: 'published' },
+      { projection: { topic: 1 } },
+    );
+    if (!a) throw new NotFoundException();
+    if (value && !reader.feedback?.[id] && Object.keys(reader.feedback || {}).length >= 1000)
+      throw new BadRequestException('Remove an old reaction before adding another.');
+    const key = 'feedback.' + id;
+    await readers(store.db).updateOne(
+      { _id: reader._id },
+      value ? { $set: { [key]: { value, topic: a.topic } } } : { $unset: { [key]: '' } },
+    );
+    return {
+      value,
+      topic: a.topic,
+      likes: await readers(store.db).countDocuments({ [key + '.value']: 1 }),
+    };
+  }
+  @Get('stories/:id/:format') async listen(
+    @Param('id') id: string,
+    @Param('format') format: string,
+    @Query('lang') lang = 'en',
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    validateId(id);
+    if (format !== 'audio' && format !== 'translation') throw new NotFoundException();
+    await limit('speech:' + req.ip, 80, 60);
+    const story = await articles(store.db).findOne({ _id: id, status: 'published' });
+    if (!story) throw new NotFoundException();
+    const result = await translated(cache, story, lang);
+    res.set('Cache-Control', 'private, max-age=1800');
+    if (format === 'translation') return res.json(result);
+    const data = await audio(result, lang);
+    res.type('audio/wav').send(data);
   }
   @Get('stories/:id') async detail(@Param('id') id: string) {
     validateId(id);
@@ -209,7 +260,7 @@ class Api {
   ) {
     if (
       !Array.isArray(b?.interests) ||
-      b.interests.length > 6 ||
+      b.interests.length > topics.length ||
       !b.interests.every((t: Topic) => topics.includes(t)) ||
       typeof b.alerts !== 'boolean'
     )
@@ -292,7 +343,7 @@ class Api {
   }
   @Get('admin') async dashboard(@Req() req: Request) {
     admin(req);
-    const qs = ['news-gather', 'news-process', 'news-summaries', 'news-alerts'];
+    const qs = ['news-gather', 'news-process', 'news-summaries', 'news-photos', 'news-alerts'];
     const queues = await Promise.all(
       qs.map(async (name) => {
         const queue = new Queue(name, { connection: cache as any });
@@ -418,6 +469,7 @@ class Api {
       },
       { upsert: true },
     );
+    await mergeFeedback(store.db, r, id);
     const oldCookie = (req.headers.cookie || '').match(/(?:^|;\s*)ns_reader=([\w-]{43})/)?.[1];
     if (oldCookie) await store.db.collection<any>('sessions').deleteOne({ _id: hash(oldCookie) });
     await issueSession(store.db, res, id);
@@ -528,7 +580,7 @@ async function main() {
       for (const stream of streams) stream.write('event: article\ndata: ' + id + '\n\n');
   });
   await app.listen(Number(process.env.PORT || 3000), '::');
-  console.log('NewsSphere listening on ' + (process.env.PORT || 3000));
+  console.log('ByteNews listening on ' + (process.env.PORT || 3000));
 }
 main().catch((e) => {
   console.error(e.message);

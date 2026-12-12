@@ -28,6 +28,7 @@ import {
 import { api, age, shortDate, topics, Article, Reader, Citation } from './types';
 import { Comparison, DeskMetrics, ComparisonData, Metrics } from './evidence';
 import { Passkeys } from './passkeys';
+import { Reactions, useNarration } from './player';
 import { SectionTitle, StoryCard } from './newsroom';
 const err = (e: unknown) => (e instanceof Error ? e.message : 'Please try again.');
 export function Dialog({ children, close }: { children: React.ReactNode; close: () => void }) {
@@ -78,6 +79,7 @@ export function StoryDetail({
 }) {
   const [a, setA] = useState<Article | null>(null),
     [error, setError] = useState('');
+  const narration = useNarration(a);
   useEffect(() => {
     let active = true;
     api<Article>('stories/' + encodeURIComponent(id))
@@ -111,7 +113,7 @@ export function StoryDetail({
         a && (
           <div className="detail">
             <div className={'topic ' + a.topic.toLowerCase()}>{a.topic}</div>
-            <h1>{a.title}</h1>
+            <h1 lang={narration.lang}>{narration.title}</h1>
             <p className="source-line">
               {a.source}
               <i />
@@ -121,7 +123,11 @@ export function StoryDetail({
               <img
                 className="detail-image"
                 src={a.image}
-                alt="Crescent Earth above the lunar horizon as seen by Artemis II"
+                alt={'Story image from ' + a.source}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.hidden = true;
+                }}
               />
             )}
             <div className="brief-box">
@@ -129,7 +135,11 @@ export function StoryDetail({
                 <FileText size={18} />
                 {a.method}
               </h2>
-              <p>{a.summary}</p>
+              <p lang={narration.lang}>{narration.summary}</p>
+              <div className="detail-audio">
+                {narration.controls}
+                <Reactions a={a} r={reader} />
+              </div>
             </div>
             <div className="detail-actions">
               <a href={a.url} target="_blank" rel="noopener noreferrer" className="solid">
@@ -314,7 +324,7 @@ export function Research({ examples }: { examples: Article[] }) {
               <small>Source-grounded research</small>
               <button className="solid" disabled={busy || question.trim().length < 2}>
                 {busy ? <LoaderCircle className="spin" size={16} /> : <AudioLines size={17} />}{' '}
-                {busy ? 'Researching…' : 'Ask NewsSphere'}
+                {busy ? 'Researching…' : 'Ask ByteNews'}
               </button>
             </div>
           </form>
@@ -506,7 +516,7 @@ export function Preferences({
         )}
         {reader.billing && reader.authenticated && (
           <div>
-            <h3>NewsSphere Plus</h3>
+            <h3>ByteNews Plus</h3>
             <p>Plus includes up to 100 research questions per hour.</p>
             <button
               className="outline"

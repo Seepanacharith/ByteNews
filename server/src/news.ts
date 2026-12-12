@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Db } from 'mongodb';
 import { Redis } from 'ioredis';
-import { Article, Reader, articles, toPublic, unique, similarity } from './storage';
+import { Article, Reader, readers, articles, toPublic, unique, similarity } from './storage';
 import { infer } from './inference';
 export function dayAge(date: string) {
   return Math.max(0, (Date.now() - Date.parse(date)) / 86400000);
@@ -28,6 +28,16 @@ export class News {
     return rows;
   }
   async feed(reader: Reader, topic = '', sort = 'top', only = '') {
+    const totals = await readers(this.db)
+      .aggregate([
+        { $match: { feedback: { $exists: true } } },
+        { $project: { votes: { $objectToArray: '$feedback' } } },
+        { $unwind: '$votes' },
+        { $match: { 'votes.v.value': 1 } },
+        { $group: { _id: '$votes.k', n: { $sum: 1 } } },
+      ])
+      .toArray();
+    const likes = Object.fromEntries(totals.map((row) => [row._id, row.n]));
     const all = await this.snapshot(),
       recent = all.filter((a) => !a.featured),
       by = new Map<string, Article[]>();
@@ -69,6 +79,7 @@ export class News {
     const featured = await articles(this.db).findOne({ featured: true, status: 'published' });
     const sources = await this.db.collection('sources').find({ state: 'ok' }).toArray();
     return {
+      likes,
       featured: featured ? toPublic(featured) : null,
       stories,
       trending,

@@ -18,5 +18,20 @@ const restored = await request('/api/reader/saved/' + id, {method:'PUT', headers
 assert.ok(!(await restored.json()).saved.includes(id));
 assert.equal((await request('/api/admin')).status, 401);
 assert.equal((await request('/api/research', {method:'POST', headers:{...headers, Origin:'https://example.invalid'}, body:'{}'})).status, 403);
-assert.ok((await (await request('/')).text()).includes('NewsSphere'));
+assert.ok((await (await request('/')).text()).includes('ByteNews'));
 console.log('MongoDB, Redis, reader isolation, bookmarks, access control, and reader shell passed.');
+const react = value => request('/api/reactions/'+id,{method:'PUT',headers,body:JSON.stringify({value})});
+const me=async()=> (await request('/api/me',{headers})).json();
+assert.equal((await react(2)).status,400);
+try{
+ assert.equal((await react(1)).status,200);
+ assert.equal((await me()).feedback[id].value,1);
+ assert.equal((await (await request('/api/me')).json()).feedback[id],undefined);
+ assert.equal((await react(-1)).status,200);
+ assert.equal((await me()).feedback[id].value,-1);
+}finally{await react(0);}
+assert.equal((await me()).feedback[id],undefined);
+assert.equal((await request('/api/stories/'+id+'/translation?lang=test')).status,400);
+const text=await (await request('/api/stories/'+id+'/translation?lang=en')).json();
+assert.equal(text.summary,feed.featured.summary);
+console.log('Reaction changes, isolation and language validation passed.');

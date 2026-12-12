@@ -30,8 +30,11 @@ import {
 import { api, age, shortDate, topics, Article, Reader, Feed } from './types';
 import { Research, Preferences, Admin, StoryDetail, SearchDesk, Sources, Dialog } from './panels';
 
+import { ReaderActions, Reactions, useNarration } from './player';
 const sections = [
   ['briefing', 'Briefing'],
+  ['for-you', 'For You'],
+  ['india', 'India'],
   ['storylines', 'Storylines'],
   ['research', 'Research desk'],
   ['library', 'Library'],
@@ -128,34 +131,226 @@ function Trending({ rows }: { rows: Article[] }) {
     </aside>
   );
 }
-export function StoryCard({ a, r, toggle }: { a: Article; r: Reader; toggle: (a: Article) => void }) {
+export function StoryCard({
+  a,
+  r,
+  toggle,
+  trending = false,
+}: {
+  a: Article;
+  r: Reader;
+  toggle: (a: Article) => void;
+  trending?: boolean;
+}) {
+  const narration = useNarration(a);
+  const [broken, setBroken] = useState('');
+  const href = '#story/' + a._id;
+  const minutes = Math.max(1, Math.ceil(a.summary.split(/\s+/).length / 200));
   return (
-    <article className="story-card">
-      <a className="card-image" href={'#story/' + a._id} tabIndex={-1} aria-hidden="true">
-        <img loading="lazy" src={a.image || '/images/' + a.topic.toLowerCase() + '.webp'} alt="" />
-      </a>
-      <div className="card-body">
-        <div className="card-top">
-          <span className={topicName(a.topic)}>{a.topic}</span>
-          <Save a={a} r={r} toggle={toggle} />
+    <article className="story-card digest" data-topic={a.topic}>
+      <div className="digest-main">
+        <div className="digest-copy">
+          <div className="source-line">
+            {a.source}
+            <i />
+            {age(a.published)}
+            {(a.sourceCount || 0) > 1 && (
+              <span className="count">
+                <Layers3 size={13} />
+                {a.sourceCount} sources
+              </span>
+            )}
+          </div>
+          <h3 lang={narration.lang}>
+            <a href={href}>{narration.title}</a>
+          </h3>
+          <p lang={narration.lang}>{narration.summary}</p>
         </div>
-        <h3>
-          <a href={'#story/' + a._id}>{a.title}</a>
-        </h3>
-        <p>{a.summary}</p>
-        <div className="source-line">
-          {a.source}
-          <i />
-          {age(a.published)}
-          {(a.sourceCount || 0) > 1 && (
-            <span className="count">
-              <Layers3 size={13} />
-              {a.sourceCount} sources
-            </span>
-          )}
-        </div>
+        {a.image && broken !== a.image && (
+          <a className="digest-photo" href={href} tabIndex={-1} aria-hidden="true">
+            <img
+              src={a.image}
+              alt=""
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={() => setBroken(a.image!)}
+            />
+            <span>{minutes} min read</span>
+          </a>
+        )}
+      </div>
+      <div className="digest-tools">
+        <span className="topic-tag">{trending ? 'Trending' : a.topic}</span>
+        <a href={href} className="more-link">
+          Show More
+        </a>
+        {narration.controls}
+        <a href={a.url} className="original" target="_blank" rel="noopener noreferrer">
+          <ExternalLink size={16} />
+          Full Article
+        </a>
+        <Reactions a={a} r={r} />
+        <Save a={a} r={r} toggle={toggle} />
       </div>
     </article>
+  );
+}
+
+function Discover({
+  feed,
+  reader,
+  india,
+  cards,
+  refresh,
+  pending,
+}: {
+  feed: Feed;
+  reader: Reader;
+  india: boolean;
+  cards: (rows: Article[], trending?: boolean) => React.ReactNode;
+  refresh: () => void;
+  pending: number;
+}) {
+  const [filter, setFilter] = useState('For You'),
+    [query, setQuery] = useState(''),
+    [inspect, setInspect] = useState(false),
+    [limit, setLimit] = useState(9);
+  const tab = india ? 'India' : filter;
+  const personal = tab === 'For You';
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = strip.current;
+    const active = nav?.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+    if (!nav || !active) return;
+    const delta = active.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+    nav.scrollLeft += delta - (nav.clientWidth - active.offsetWidth) / 2;
+  }, [tab]);
+  const { feedback = {}, interests } = reader;
+  const signals: Record<string, number> = {};
+  for (const { topic, value } of Object.values(feedback)) signals[topic] = (signals[topic] || 0) + value;
+  const score = (a: Article) => {
+    const affinity = Math.tanh((signals[a.topic] || 0) * 0.8);
+    const freshness = Math.exp(-Math.max(0, Date.now() - Date.parse(a.published)) / 172800000);
+    const popularity = Math.min(1, (Math.log1p(a.views) + (a.sourceCount || 1) - 1) / 5);
+    return (
+      50 * affinity +
+      20 * Number(interests.includes(a.topic)) +
+      25 * freshness +
+      5 * popularity -
+      (feedback[a._id]?.value === -1 ? 200 : 0)
+    );
+  };
+  const ranked = [...feed.stories].sort((a, b) => score(b) - score(a));
+  const options = ['For You', 'All', 'Trending', 'India', ...topics.filter((t) => t !== 'India')];
+  const rows = (
+    personal
+      ? ranked
+      : tab === 'Trending'
+        ? feed.trending
+        : feed.stories
+            .filter((a) => tab === 'All' || a.topic === tab)
+            .sort((a, b) => b.published.localeCompare(a.published))
+  ).filter((a) =>
+    [a.title, a.summary, a.source, a.topic].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  function choose(name: string) {
+    setFilter(name === 'India' ? 'For You' : name);
+    setQuery('');
+    setLimit(9);
+    window.location.hash = name === 'India' ? 'india' : 'for-you';
+  }
+  return (
+    <section className="discover">
+      <nav ref={strip} aria-label="Discover topics" className="topic-strip">
+        {options.map((name) => (
+          <button key={name} aria-pressed={tab === name} onClick={() => choose(name)}>
+            {name === 'For You' && <Sparkles size={18} fill="currentColor" />}
+            {name}
+            {name === 'For You' && <b>{ranked.length}</b>}
+          </button>
+        ))}
+      </nav>
+      <label className="digest-search">
+        <Search size={20} />
+        <input
+          type="search"
+          value={query}
+          placeholder="Search by topic or keyword…"
+          aria-label="Search this feed"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setLimit(9);
+          }}
+        />
+      </label>
+      {personal ? (
+        <>
+          <div className="personal">
+            <span>
+              <Sparkles size={23} fill="currentColor" />
+            </span>
+            <div>
+              <h1>Personalized For You Feed</h1>
+              <p>
+                {Object.keys(feedback).length
+                  ? 'Ranked by your likes, dislikes and chosen topics.'
+                  : 'Like a story to see more from that topic. Dislike it to see less.'}
+              </p>
+            </div>
+            <button onClick={() => setInspect((v) => !v)} aria-expanded={inspect}>
+              {inspect ? 'Hide weights' : 'Inspect AI Weights'}
+            </button>
+            <a href="#preferences">Tune Interests</a>
+          </div>
+          {inspect && (
+            <div className="weights">
+              <strong>How your feed is ranked</strong>
+              <p>
+                Topic reactions carry 50% of the score, recency 25%, chosen interests 20% and readership
+                and source coverage 5%. A dislike also moves that story to the bottom. Tap the same thumb
+                again to undo.
+              </p>
+              <div>
+                {topics.map((t) => (
+                  <span key={t}>
+                    {t}{' '}
+                    <b>
+                      {signals[t] > 0 ? '+' : ''}
+                      {signals[t] || 0}
+                    </b>
+                    {interests.includes(t) ? ' ★' : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="digest-title">
+          <h1>{tab === 'All' ? 'All stories' : tab === 'India' ? 'India news' : tab}</h1>
+          <span>
+            {rows.length} {rows.length === 1 ? 'story' : 'stories'}
+          </span>
+        </div>
+      )}
+      {pending > 0 && (
+        <button className="refresh" onClick={refresh}>
+          <Radio size={16} />
+          Refresh for new coverage
+        </button>
+      )}
+      {rows.length ? (
+        cards(rows.slice(0, limit), tab === 'Trending')
+      ) : (
+        <Empty title="No matching stories">Try another topic or search term.</Empty>
+      )}
+      {rows.length > limit && (
+        <button className="more" onClick={() => setLimit((v) => v + 9)}>
+          Load more stories
+          <ChevronDown size={16} />
+        </button>
+      )}
+    </section>
   );
 }
 function Empty({ title, children }: { title: string; children: React.ReactNode }) {
@@ -168,6 +363,14 @@ function Empty({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 export default function Home() {
+  const [viewKey, setViewKey] = useState(0);
+  function navigate(id: string) {
+    setDrawer(false);
+    if (id === 'for-you' || id === 'india') {
+      setViewKey((k) => k + 1);
+      window.scrollTo(0, 0);
+    }
+  }
   const [location, setLocation] = useState('briefing'),
     [reader, setReader] = useState<Reader | null>(null),
     [feed, setFeed] = useState<Feed | null>(null),
@@ -225,11 +428,14 @@ export default function Home() {
     function changed() {
       const path = route(),
         name = path.split('/')[0];
+      const returning = lastPage.current === name;
       if (name !== 'story') lastPage.current = name;
       setLocation(path);
       setDrawer(false);
-      setVisible(9);
-      if (name !== 'story') window.scrollTo(0, 0);
+      if (name !== 'story' && !returning) {
+        setVisible(9);
+        window.scrollTo(0, 0);
+      }
     }
     changed();
     window.addEventListener('hashchange', changed);
@@ -319,19 +525,39 @@ export default function Home() {
     closeStory = () => {
       window.location.hash = lastPage.current || 'briefing';
     };
-  function cards(rows: Article[]) {
+  async function vote(a: Article, value: number) {
+    const result = await api<{ value: 1 | -1 | 0; topic: string; likes: number }>(
+      'reactions/' + a._id,
+      'PUT',
+      { value },
+    );
+    setReader((r) => {
+      if (!r) return r;
+      const feedback = { ...r.feedback };
+      if (result.value) feedback[a._id] = { value: result.value, topic: result.topic };
+      else delete feedback[a._id];
+      return { ...r, feedback };
+    });
+    setFeed((f) => f && { ...f, likes: { ...f.likes, [a._id]: result.likes } });
+    notify(
+      !value
+        ? 'Reaction removed.'
+        : (value > 0 ? 'More ' : 'Less ') + result.topic + ' coverage in For You.',
+    );
+  }
+  function cards(rows: Article[], trending = false) {
     return (
       reader && (
         <div className="cards">
-          {rows.slice(0, visible).map((a) => (
-            <StoryCard key={a._id} a={a} r={reader} toggle={toggle} />
+          {(mainPage === 'for-you' || mainPage === 'india' ? rows : rows.slice(0, visible)).map((a) => (
+            <StoryCard trending={trending} key={a._id} a={a} r={reader} toggle={toggle} />
           ))}
         </div>
       )
     );
   }
   return (
-    <>
+    <ReaderActions.Provider value={{ vote, counts: feed?.likes || {}, notify }}>
       <a
         href="#main"
         className="skip"
@@ -344,14 +570,14 @@ export default function Home() {
       </a>
       <header className="masthead">
         <div className="mast-inner">
-          <a className="brand" href="#briefing" aria-label="NewsSphere AI, briefing">
+          <a className="brand" href="#briefing" aria-label="ByteNews, briefing">
             <GlobeMark />
-            <span>NewsSphere</span>
-            <b>AI</b>
+            <span>ByteNews</span>
           </a>
           <nav className="desktop-nav" aria-label="Main">
             {sections.map(([id, name]) => (
               <a
+                onClick={() => navigate(id)}
                 href={'#' + id}
                 key={id}
                 className={mainPage === id ? 'selected' : ''}
@@ -388,7 +614,7 @@ export default function Home() {
         {drawer && (
           <nav className="mobile-nav">
             {sections.map(([id, name]) => (
-              <a key={id} href={'#' + id}>
+              <a key={id} onClick={() => navigate(id)} href={'#' + id}>
                 {name}
               </a>
             ))}
@@ -408,6 +634,17 @@ export default function Home() {
         )}
         {reader && feed && (
           <>
+            {(mainPage === 'for-you' || mainPage === 'india') && (
+              <Discover
+                key={viewKey}
+                feed={feed}
+                reader={reader}
+                india={mainPage === 'india'}
+                cards={cards}
+                pending={pending}
+                refresh={reload}
+              />
+            )}
             {mainPage === 'briefing' && (
               <>
                 <section className="page-heading">
@@ -450,13 +687,16 @@ export default function Home() {
                         value={sort}
                         onChange={(e) => setSort(e.target.value)}
                       >
-                        <option value="top">For you</option>
+                        <option value="top">Top stories</option>
                         <option value="latest">Most recent</option>
                       </select>
                       <ChevronDown size={14} />
                     </div>
                   </div>
                   <div className="filters" aria-label="Filter stories by topic">
+                    <a className="chip discover-link" href="#for-you">
+                      <Sparkles size={14} /> For You
+                    </a>
                     {['', ...topics].map((t) => (
                       <button
                         className={t === topic ? 'chip current' : 'chip'}
@@ -597,6 +837,8 @@ export default function Home() {
             {mainPage === 'admin' && <Admin />}
             {![
               'briefing',
+              'for-you',
+              'india',
               'storylines',
               'research',
               'library',
@@ -616,7 +858,7 @@ export default function Home() {
         <div>
           <a className="foot-brand" href="#briefing">
             <GlobeMark />
-            NewsSphere AI
+            ByteNews
           </a>
           <nav aria-label="Footer">
             <a href="#sources">News sources</a>
@@ -646,7 +888,7 @@ export default function Home() {
           </button>
         </div>
       )}
-    </>
+    </ReaderActions.Provider>
   );
 }
 export function SectionTitle({

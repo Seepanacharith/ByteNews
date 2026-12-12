@@ -1,3 +1,4 @@
+import { metadata } from './photos';
 import { Queue, Worker, Job } from 'bullmq';
 import nodemailer from 'nodemailer';
 import webpush from 'web-push';
@@ -13,7 +14,7 @@ import {
   Topic,
   hash,
 } from './storage';
-import { feeds, collect, Incoming, Feed } from './feeds';
+import { feeds, collect, clean, Incoming, Feed } from './feeds';
 import { infer } from './inference';
 
 const opts = {
@@ -25,6 +26,7 @@ const opts = {
 const cache = redis();
 const queue = (name: string) => new Queue(name, { connection: cache as any, defaultJobOptions: opts });
 const summaries = queue('news-summaries');
+const photos = queue('news-photos');
 const gather = queue('news-gather'),
   processNews = queue('news-process'),
   deliver = queue('news-alerts');
@@ -100,6 +102,11 @@ async function main() {
   async function processItem(item: Incoming) {
     const collection = articles(db),
       before = await collection.findOne({ _id: item.id });
+    if (!item.text) {
+      if (before) return;
+      item.text = clean(await metadata(item.url, true)).slice(0, 2300);
+      if (!item.text || item.text === item.title) return;
+    }
     const needsSummary = item.text.split(/\s+/).length >= 40 && /[.!?]\s+[A-Z0-9]/.test(item.text);
     const enqueueSummary = () =>
       summaries.add(
@@ -143,6 +150,7 @@ async function main() {
       title: item.title,
       summary,
       source: item.source,
+      ...(item.image ? { image: item.image } : {}),
       url: item.url,
       published: item.published,
       topic,
@@ -158,6 +166,8 @@ async function main() {
       { $setOnInsert: article },
       { upsert: true },
     );
+    if (!article.image)
+      await photos.add('photo', { id: article._id }, { jobId: article._id, priority: 1 });
     if (needsSummary) await enqueueSummary();
     if (!up.upsertedCount) return;
     if (article.status === 'published') {
@@ -187,6 +197,24 @@ async function main() {
       'news-gather',
       async (job: Job<Feed>) => {
         const items = await collect(job.data);
+        // Revisit older records even when BullMQ has already completed their ingestion jobs.
+        const updates = items
+          .filter((item) => item.image || item.topic === 'India')
+          .map((item) => ({
+            updateOne: {
+              filter: { _id: item.id },
+              update: {
+                $set: {
+                  ...(item.image ? { image: item.image } : {}),
+                  ...(item.topic === 'India' ? { topic: item.topic } : {}),
+                },
+              },
+            },
+          }));
+        if (updates.length) {
+          const changed = await articles(db).bulkWrite(updates, { ordered: false });
+          if (changed.modifiedCount) await cache.del('feed:v1');
+        }
         if ((await processNews.count()) > 1500) throw new Error('Ingestion queue at capacity');
         await processNews.addBulk(
           items.map((item, i) => ({
@@ -293,7 +321,7 @@ async function main() {
           await nodemailer.createTransport(process.env.SMTP_URL).sendMail({
             from: process.env.ALERT_FROM,
             to: r.email,
-            subject: 'NewsSphere | ' + a.title,
+            subject: 'ByteNews | ' + a.title,
             text: a.summary + '\n\n' + a.source + '\n' + a.url,
           });
         }
@@ -318,6 +346,42 @@ async function main() {
         }
       },
       { connection: redis() as any, concurrency: 2, limiter: { max: 10, duration: 1000 } },
+    ),
+  );
+  workers.push(
+    new Worker(
+      'news-photos',
+      async (job) => {
+        if (job.name === 'description') {
+          const article = await articles(db).findOne({
+            _id: job.data.id,
+            status: 'published',
+            method: 'Publisher excerpt',
+          });
+          if (!article) return;
+          const summary = clean(await metadata(article.url, true)).slice(0, 2300);
+          if (summary.length > article.summary.length) {
+            await articles(db).updateOne(
+              { _id: article._id, summary: article.summary },
+              { $set: { summary } },
+            );
+            await cache.del('feed:v1');
+          }
+          return;
+        }
+        const row = await articles(db).findOne(
+          { _id: job.data.id, image: { $exists: false } },
+          { projection: { url: 1 } },
+        );
+        if (!row) return;
+        const image = await metadata(row.url);
+        await articles(db).updateOne(
+          { _id: row._id, image: { $exists: false } },
+          { $set: { imageChecked: new Date(), ...(image ? { image } : {}) } },
+        );
+        if (image) await cache.del('feed:v1');
+      },
+      { connection: redis() as any, concurrency: 2, limiter: { max: 2, duration: 1000 } },
     ),
   );
   workers.forEach((w) => {
@@ -348,6 +412,47 @@ async function main() {
       await db.collection('deadletters').deleteOne({ _id: record._id });
     }
   }
+  // A few early India records used the shorter, truncated SEO description.
+  const incomplete = await articles(db)
+    .find(
+      {
+        status: 'published',
+        method: 'Publisher excerpt',
+        source: 'The Times of India',
+        summary: /[^.!?…”’]$/,
+      },
+      { projection: { _id: 1 } },
+    )
+    .sort({ published: -1 })
+    .limit(50)
+    .toArray();
+  await photos.addBulk(
+    incomplete.map((a) => ({
+      name: 'description',
+      data: { id: a._id },
+      opts: { jobId: 'excerpt-' + a._id, priority: 2 },
+    })),
+  );
+  const missing = await articles(db)
+    .find(
+      {
+        status: 'published',
+        image: { $exists: false },
+        imageChecked: { $exists: false },
+        url: { $not: /\/aeronautics-stem\// },
+      },
+      { projection: { topic: 1 } },
+    )
+    .sort({ published: -1 })
+    .limit(500)
+    .toArray();
+  await photos.addBulk(
+    missing.map((a) => ({
+      name: 'photo',
+      data: { id: a._id },
+      opts: { jobId: a._id, priority: a.topic === 'Climate' ? 2 : 3 },
+    })),
+  );
   for (const feed of feeds) {
     const key = hash(feed.url).slice(0, 16);
     await gather.upsertJobScheduler(

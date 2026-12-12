@@ -18,6 +18,7 @@ export type Article = {
 };
 export type Reader = {
   saved: string[];
+  feedback: Record<string, { value: 1 | -1; topic: string }>;
   interests: string[];
   history: string[];
   follows: string[];
@@ -33,6 +34,7 @@ export type Reader = {
   emailAlerts: boolean;
 };
 export type Feed = {
+  likes: Record<string, number>;
   featured: Article | null;
   stories: Article[];
   trending: Article[];
@@ -48,7 +50,7 @@ export type Citation = {
   url: string;
   excerpt: string;
 };
-export const topics = ['World', 'Technology', 'Business', 'Climate', 'Science', 'Health'];
+export const topics = ['World', 'Technology', 'Business', 'Climate', 'Science', 'Health', 'India'];
 export async function api<T>(
   path: string,
   method = 'GET',
