@@ -360,10 +360,11 @@ async function main() {
           });
           if (!article) return;
           const summary = clean(await metadata(article.url, true)).slice(0, 2300);
-          if (summary.length > article.summary.length) {
+          const replacement = summary.length > article.summary.length ? summary : clean(article.summary);
+          if (replacement !== article.summary) {
             await articles(db).updateOne(
               { _id: article._id, summary: article.summary },
-              { $set: { summary } },
+              { $set: { summary: replacement } },
             );
             await cache.del('feed:v1');
           }
@@ -419,7 +420,7 @@ async function main() {
         status: 'published',
         method: 'Publisher excerpt',
         source: 'The Times of India',
-        summary: /[^.!?…”’]$/,
+        summary: /[^.!?…”’]$|&#x27;/,
       },
       { projection: { _id: 1 } },
     )
@@ -430,7 +431,7 @@ async function main() {
     incomplete.map((a) => ({
       name: 'description',
       data: { id: a._id },
-      opts: { jobId: 'excerpt-' + a._id, priority: 2 },
+      opts: { jobId: 'excerpt-v2-' + a._id, priority: 2, delay: 20000 },
     })),
   );
   const missing = await articles(db)

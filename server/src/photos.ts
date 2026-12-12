@@ -83,20 +83,23 @@ export async function metadata(href: string, description = false) {
       await response.body?.cancel();
       return;
     }
+    const checkStructuredText = description && url.hostname === 'timesofindia.indiatimes.com';
     let head = '';
     const decoder = new TextDecoder();
     for await (const bytes of response.body) {
       head += decoder.decode(bytes, { stream: true });
-      if (head.length > 350000 || /<\/head>/i.test(head)) break;
+      if (checkStructuredText ? head.length > 2200000 : head.length > 350000 || /<\/head>/i.test(head))
+        break;
     }
-    let fallback: string | undefined;
-    for (const [tag] of head.matchAll(/<meta\s[^>]+>/gi)) {
+    let fallback: string | undefined, social: string | undefined;
+    for (const [tag] of head.split(/<\/head>/i, 1)[0].matchAll(/<meta\s[^>]+>/gi)) {
       if (description) {
         if (!/\b(?:name|property)\s*=\s*["'](?:og:)?description["']/i.test(tag)) continue;
         const text = tag.match(/\bcontent\s*=\s*(["'])(.*?)\1/is)?.[2];
         if (text && text.trim().length >= 22) {
-          if (/og:description/i.test(tag)) return text;
-          fallback = text;
+          if (/^(?:https?:)?\/\//i.test(text.trim())) continue;
+          if (/og:description/i.test(tag)) social = text;
+          else fallback = text;
         }
         continue;
       }
@@ -110,6 +113,29 @@ export async function metadata(href: string, description = false) {
       const src = photo(value, url.href);
       if (src) return src;
     }
-    return fallback;
+    const excerpt = social || fallback;
+    // A shortened SEO description can end mid-sentence. Complete it only when the
+    // publisher's structured article text begins with the same words.
+    if (
+      description &&
+      excerpt &&
+      url.hostname === 'timesofindia.indiatimes.com' &&
+      !/[.!?…”’]$/.test(excerpt.trim())
+    ) {
+      const match = head.match(/"articleBody"\s*:\s*("(?:[^"\\]|\\.)*")/);
+      if (match) {
+        try {
+          const body = String(JSON.parse(match[1])).replace(/\s+/g, ' ').trim();
+          const prefix = excerpt.trim().replace(/\s+/g, ' ');
+          const start = body.indexOf(prefix);
+          if (start >= 0 && start < 32) {
+            const rest = body.slice(start + prefix.length);
+            const end = rest.match(/^(.{0,260}?[.!?])(?=\s|[A-Z]|$)/);
+            if (end && !/^[A-Z][a-z]+\s/.test(rest)) return prefix + end[1];
+          }
+        } catch {}
+      }
+    }
+    return excerpt;
   }
 }
