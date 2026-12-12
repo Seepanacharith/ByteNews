@@ -1,23 +1,85 @@
 # ByteNews
-Next.js reader, NestJS API, MongoDB 8, Redis/BullMQ ingestion and a private FastAPI CPU inference service. The API serves the compiled reader at the same origin. Only the reader/API needs a public HTTPS domain.
 
-## Start the services
-Copy .env.example to .env, then run `docker compose up --build -d`. Open http://localhost:3000. Database and queue volumes persist across service restarts. Model weights are downloaded with pinned revisions and checked against SHA-256 hashes while building the inference image. The worker checks twelve RSS feeds every ten minutes. Articles appear as the first batch finishes.
+ByteNews brings reporting from 12 RSS feeds into a personalized news reader. Follow a developing story across publishers, compare cited excerpts, or listen to a translated briefing in any of six languages.
 
-## Railway
-Create a project named bytenews. Provision MongoDB and Redis with persistent volumes in the same private network. Deploy the root Dockerfile as web, and deploy it again as worker with the start command `node build/worker.js`. Deploy the inference directory as a third service using its Dockerfile. Use the Railway-provided private database and Redis connection references in MONGODB_URI and REDIS_URL for web and worker. Set MODEL_ENDPOINTS on both to the private inference HTTP endpoint on port 7101. Comma-separated additional inference URLs support provider failover. Set PUBLIC_URL to the HTTPS web domain after generating it, and set PROXY_HOPS for the trusted proxy topology. Configure /api/health as the web service health check. Keep MongoDB, Redis and inference private. The web and inference services accept both IPv4 and IPv6 on Railway.
+[Open the live briefing](https://web-production-85b4300a.up.railway.app/#briefing) · [For You](https://web-production-85b4300a.up.railway.app/#for-you) · [India](https://web-production-85b4300a.up.railway.app/#india) · [Research desk](https://web-production-85b4300a.up.railway.app/#research)
 
-## Integrations
-Anonymous sessions provide per-browser libraries. Readers can register a discoverable passkey under Preferences to sync their library across devices. To add a separate identity provider, configure an OIDC client with callback PUBLIC_URL/api/auth/callback. Verified OIDC email is required for email delivery. Configure SMTP_URL and ALERT_FROM for email alerts. Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT for Web Push. In-app alerts work without external credentials.
-Configure a Stripe recurring price, API key and signed webhook at /api/billing/webhook to enable subscriptions. Subscribe the webhook to customer.subscription.created, updated and deleted. Plus increases the research question allowance. Set ADMIN_TOKEN in the host secret store and open /#admin for editorial review, queue counts and audit history.
+## Try it
 
-## Data and retrieval
-The worker deduplicates by canonical URL, derives topic suggestions and story embeddings with MiniLM, and groups similar reports within a four-day window. A dedicated queue ranks sentences from short reports with MiniLM and processes longer excerpts through DistilBART and source sentence selection. Publication uses the original publisher excerpt until processing completes. Short excerpts retain publisher wording. Sensitive or uncertain language enters editorial review. The desk retrieves by embeddings and lexical relevance over up to 650 recent published articles, then cites distinct source excerpts. Each article uses its publisher's feed image or page metadata. A missing or broken image leaves a text-only article. The NASA feature is credited at /images/credits.html.
+1. Open **India** for reporting from The Indian Express, The Times of India and BBC News. Each card links to its original article and uses a publisher photo when available.
+2. Like or dislike a story, then open **For You**. Select **Inspect AI Weights** to see which topics are influencing the order. Tap a reaction again to remove it.
+3. Choose English, Hindi, Telugu, Tamil, Bengali or Marathi on a story card. Press play to hear its headline and summary.
+4. Open **Research desk** and ask a question about a recent event. Follow the numbered citations to compare up to three publishers.
 
-## Personalized and translated reading
+Anonymous readers can save stories in their browser session. Register a passkey in **Preferences** to access the same library on another device.
 
-Open /#for-you to rank recent reporting using topic reactions (50%), interests (20%), recency (25%) and engagement and source coverage (5%). Disliked stories move to the bottom. Reactions persist on the MongoDB reader profile, including after guest sign-up. Open /#india for The Indian Express, The Times of India and BBC reporting.
+## Architecture
 
-Select Hindi, Telugu, Tamil, Bengali or Marathi on a card to translate its public headline and summary. Translation uses Google Translate with MyMemory as a fallback and caches results in Redis for seven days. These external services can rate-limit requests. English playback works without a translation service. The Docker image includes eSpeak NG for server-side narration in all six languages. A local Node run needs espeak-ng on PATH to enable playback.
+The public web service serves the Next.js reader and NestJS API on one origin. A separate worker collects stories every ten minutes. MongoDB, Redis and the Python inference service stay on the private network.
 
-Published IDs are broadcast through Redis to SSE clients. Reader and ingestion workloads use separate MongoDB connection pools. BullMQ handles backoff, retries and bounded concurrency. Failed jobs are retained for inspection. Model inference caches results and cools down failing endpoints. The editorial desk reports current queue counts, pending reviews and a snapshot of recent coverage. The research desk compares attributed reporting and highlights shared figures. Independent verification still requires checking the original sources.
+```mermaid
+flowchart TB
+    reader["Browser · React 19"] <-->|"HTTPS and live updates"| web["Web · Next.js 16 and NestJS"]
+    feeds["Publisher RSS feeds"] --> worker["Worker · Node.js and BullMQ"]
+    web <-->|"Stories and profiles"| db[("MongoDB 8")]
+    worker -->|"Articles and story groups"| db
+    web <-->|"Cache and events"| redis[("Redis 7")]
+    worker <-->|"Queues and events"| redis
+    web -->|"Search queries"| ai["FastAPI · MiniLM and DistilBART"]
+    worker -->|"Embeddings and summaries"| ai
+```
+
+[Read the architecture guide](docs/architecture.md) for ranking, article processing, privacy boundaries and failure handling.
+
+## Run locally
+
+Install Docker with Compose v2.24 or newer. The inference image targets Linux x86-64 and downloads about 295 MiB of model and tokenizer files during its first build.
+
+```sh
+cp .env.example .env
+docker compose up --build -d
+docker compose ps
+curl --fail http://localhost:3000/api/health
+```
+
+Open [localhost:3000](http://localhost:3000). The health endpoint checks MongoDB and Redis. The first news batch arrives after inference starts. To watch ingestion, run `docker compose logs -f worker`. Stop the stack with `docker compose down` to retain its database and queue volumes.
+
+The core reader, model inference and English narration work without paid API keys. News ingestion and translated reading require internet access. The Docker image provides eSpeak NG for audio playback.
+
+## Verify the application
+
+With the local stack running and Node.js 24 installed, run the integration checks from the repository root.
+
+```sh
+node tests/smoke.mjs
+```
+
+The tests cover the reader shell, database health, session isolation, saved stories, reactions, request origin checks and language validation. [GitHub Actions](.github/workflows/check.yml) builds the application and runs the smoke tests against MongoDB and Redis on pushes and pull requests.
+
+## Deploy on Railway
+
+| Service | Build or image | Runtime |
+| --- | --- | --- |
+| Web | Root Dockerfile | `node build/main.js` with a public HTTPS domain |
+| Worker | Root Dockerfile | Override the start command with `node build/worker.js` |
+| Inference | [inference/Dockerfile](inference/Dockerfile) with `inference/` as build context | Private HTTP on port 7101 |
+| MongoDB | MongoDB 8 | Persistent database volume |
+| Redis | Redis 7 | Persistent storage and a no-eviction policy for BullMQ |
+
+Set `MONGODB_URI`, `REDIS_URL` and `MODEL_ENDPOINTS` on both web and worker using private service addresses. Use the same `MONGODB_DATABASE` for both. Set `PUBLIC_URL` to the public web origin without a trailing slash, configure `PROXY_HOPS` for the trusted proxy chain and set the web health check to `/api/health`. Only the web service needs a public domain.
+
+### Optional integrations
+
+Keep credentials in the host secret store or an ignored local `.env` file. [The environment template](.env.example) lists the available settings.
+
+| Feature | Configuration |
+| --- | --- |
+| Editorial review and queue dashboard | Set `ADMIN_TOKEN` and visit `/#admin` |
+| OpenID Connect | Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register `/api/auth/callback` at the public origin |
+| Email alerts | Set `SMTP_URL` and `ALERT_FROM`. Delivery requires a verified account email |
+| Web Push | Set the VAPID public key, private key and subject |
+| Stripe subscriptions | Set the secret key, recurring price ID and webhook secret. Send subscription creation, update and deletion events to `/api/billing/webhook` |
+
+## Sources and credits
+
+Reporting and photographs belong to their respective publishers. Use **Full Article** for context and attribution. Summaries and machine translations can omit details or change meaning. See the [model notices](inference/MODEL_NOTICES.md) and [featured image credit](web/public/images/credits.html).
